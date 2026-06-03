@@ -1,0 +1,10 @@
+# Downloaded data (large bulk files — don't commit)
+data/
+*.zip
+*.csv
+
+# Environment / secrets
+.env
+
+# OS
+.DS_Store
