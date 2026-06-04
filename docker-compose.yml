@@ -1,0 +1,18 @@
+services:
+  bis-policy-rates:
+    build: .
+    container_name: bis-policy-rates
+    ports:
+      - "8347:8000"
+    volumes:
+      - bis-data:/app/data
+      - bis-out:/app/out
+    restart: unless-stopped
+    environment:
+      - PYTHONUNBUFFERED=1
+    labels:
+      - "com.project=bis-policy-rate-monitor"
+
+volumes:
+  bis-data:
+  bis-out:

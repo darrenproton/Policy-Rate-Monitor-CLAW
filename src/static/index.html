@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BIS Policy Rate Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Inter',system-ui,sans-serif;background:#f1f5f9;color:#1e293b;font-size:14px;line-height:1.5}
+header{background:#1e293b;color:#fff;padding:16px 24px;display:flex;align-items:center;gap:12px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+header h1{font-size:1.4rem;font-weight:700;letter-spacing:-.02em}
+header .subtitle{font-size:.8rem;opacity:.7;margin-left:auto}
+.container{max-width:1280px;margin:0 auto;padding:16px}
+.card{background:#fff;border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.08);padding:20px;margin-bottom:16px}
+.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.control-group{display:flex;flex-direction:column;gap:4px}
+.control-group label{font-size:.75rem;font-weight:600;text-transform:uppercase;color:#64748b;letter-spacing:.04em}
+.control-group input[type=date]{padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:.85rem;font-family:inherit}
+.btn{padding:7px 16px;border:none;border-radius:6px;font-size:.82rem;font-weight:600;cursor:pointer;transition:all .15s}
+.btn-primary{background:#2563eb;color:#fff}.btn-primary:hover{background:#1d4ed8}
+.btn-secondary{background:#e2e8f0;color:#475569}.btn-secondary:hover{background:#cbd5e1}
+.btn-danger{background:#fee2e2;color:#dc2626}.btn-danger:hover{background:#fecaca}
+.country-chips{display:flex;flex-wrap:wrap;gap:6px;max-width:600px}
+.chip{display:flex;align-items:center;gap:4px;padding:4px 10px;border-radius:16px;font-size:.78rem;font-weight:500;cursor:pointer;border:2px solid transparent;transition:all .15s;user-select:none}
+.chip.active{border-color:currentColor;box-shadow:0 0 0 1px currentColor}
+.chip.inactive{opacity:.4;background:#f1f5f9}
+.chip .dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.chart-wrapper{position:relative;width:100%}
+.chart-wrapper canvas{display:block;width:100%;cursor:crosshair}
+#loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.85);border-radius:10px;font-weight:600;color:#64748b;z-index:10}
+#loading.hidden{display:none}
+#error-msg{display:none;padding:12px 16px;background:#fef2f2;color:#dc2626;border-radius:8px;margin-bottom:12px;font-size:.85rem}
+#tooltip{position:absolute;pointer-events:none;background:rgba(30,41,59,.92);color:#fff;padding:10px 14px;border-radius:8px;font-size:.78rem;line-height:1.6;z-index:20;display:none;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+table{width:100%;border-collapse:collapse;font-size:.85rem}
+th{background:#f8fafc;text-align:left;padding:10px 14px;font-weight:600;color:#475569;border-bottom:2px solid #e2e8f0;font-size:.75rem;text-transform:uppercase;letter-spacing:.04em}
+td{padding:10px 14px;border-bottom:1px solid #f1f5f9}
+tr:nth-child(even) td{background:#f8fafc}
+.positive{color:#16a34a;font-weight:600}
+.negative{color:#dc2626;font-weight:600}
+.zero{color:#64748b}
+footer{text-align:center;padding:20px;color:#94a3b8;font-size:.78rem}
+footer a{color:#64748b}
+@media(max-width:768px){.controls{flex-direction:column}.country-chips{max-width:100%}}
+</style>
+</head>
+<body>
+<header>
+  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16l4-8 4 4 4-6"/></svg>
+  <h1>BIS Policy Rate Monitor</h1>
+  <span class="subtitle">Central Bank Policy Rates &mdash; Bank for International Settlements</span>
+</header>
+
+<div class="container">
+  <div id="error-msg"></div>
+
+  <!-- Controls -->
+  <div class="card">
+    <div class="controls">
+      <div class="control-group">
+        <label>Start Date</label>
+        <input type="date" id="startDate" value="2015-01-01">
+      </div>
+      <div class="control-group">
+        <label>End Date</label>
+        <input type="date" id="endDate">
+      </div>
+      <button class="btn btn-primary" onclick="applyRange()">Apply</button>
+      <button class="btn btn-secondary" onclick="zoomIn()">🔍+ Zoom In</button>
+      <button class="btn btn-secondary" onclick="zoomOut()">🔍− Zoom Out</button>
+      <button class="btn btn-danger" onclick="resetZoom()">↺ Reset</button>
+    </div>
+    <div style="margin-top:12px">
+      <label style="font-size:.75rem;font-weight:600;text-transform:uppercase;color:#64748b;letter-spacing:.04em">Countries</label>
+      <div class="country-chips" id="countryChips"></div>
+    </div>
+  </div>
+
+  <!-- Chart -->
+  <div class="card">
+    <div class="chart-wrapper">
+      <div id="loading">Loading data…</div>
+      <div id="tooltip"></div>
+      <canvas id="chart"></canvas>
+    </div>
+  </div>
+
+  <!-- Summary Table -->
+  <div class="card">
+    <h3 style="margin-bottom:12px;font-size:1rem">Latest Rates Summary</h3>
+    <div style="overflow-x:auto">
+      <table id="summaryTable">
+        <thead><tr><th>Country</th><th>Code</th><th>Latest Rate (%)</th><th>Previous Rate (%)</th><th>Change (bps)</th><th>Last Updated</th><th>Source</th></tr></thead>
+        <tbody id="summaryBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<footer>Data source: <a href="https://data.bis.org/topics/CBPOL" target="_blank">Bank for International Settlements</a> &mdash; Central bank policy rates (WS_CBPOL)</footer>
+
+<script>
+// === CONFIG ===
+const COLORS = {
+  US:'#2563eb',XM:'#dc2626',GB:'#16a34a',JP:'#9333ea',CH:'#ea580c',
+  _extra:['#0891b2','#be185d','#4f46e5','#ca8a04','#059669','#6366f1','#e11d48','#0d9488']
+};
+const DEFAULT_SELECTED = ['US','XM','GB','JP','CH'];
+const ORIGINAL_START = '2015-01-01';
+let allCountries = [];
+let selectedCountries = new Set(DEFAULT_SELECTED);
+let tsData = [];       // [{country_code, country_name, date, rate}]
+let summaryData = [];
+let chartState = null; // {xMin,xMax,yMin,yMax,plotL,plotT,plotW,plotH,dates}
+
+// === DOM ===
+const canvas = document.getElementById('chart');
+const ctx = canvas.getContext('2d');
+const tooltip = document.getElementById('tooltip');
+const loading = document.getElementById('loading');
+const errorMsg = document.getElementById('error-msg');
+
+// === DPI ===
+function setupCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const w = rect.width;
+  const h = Math.max(420, w * 0.45);
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return {w, h};
+}
+
+// === FETCH HELPERS ===
+async function fetchJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${r.status}: ${await r.text()}`);
+  return r.json();
+}
+
+function showError(msg) {
+  errorMsg.textContent = msg;
+  errorMsg.style.display = 'block';
+  setTimeout(() => errorMsg.style.display = 'none', 8000);
+}
+
+function getColor(code) {
+  if (COLORS[code]) return COLORS[code];
+  const codes = [...selectedCountries].filter(c => !COLORS[c]);
+  const idx = codes.indexOf(code);
+  return COLORS._extra[(idx >= 0 ? idx : 0) % COLORS._extra.length];
+}
+
+// === INIT ===
+async function init() {
+  document.getElementById('endDate').value = new Date().toISOString().slice(0, 10);
+  try {
+    allCountries = await fetchJSON('/api/countries');
+    renderChips();
+    await loadData();
+  } catch (e) {
+    showError('Failed to load: ' + e.message);
+    loading.classList.add('hidden');
+  }
+}
+
+function renderChips() {
+  const container = document.getElementById('countryChips');
+  container.innerHTML = '';
+  allCountries.forEach(c => {
+    const chip = document.createElement('div');
+    const active = selectedCountries.has(c.code);
+    chip.className = 'chip ' + (active ? 'active' : 'inactive');
+    chip.style.color = getColor(c.code);
+    chip.innerHTML = `<span class="dot" style="background:${getColor(c.code)}"></span>${c.code} – ${c.name}`;
+    chip.onclick = () => {
+      if (selectedCountries.has(c.code)) selectedCountries.delete(c.code);
+      else selectedCountries.add(c.code);
+      renderChips();
+      loadData();
+    };
+    container.appendChild(chip);
+  });
+}
+
+async function loadData() {
+  if (selectedCountries.size === 0) { drawEmpty(); return; }
+  loading.classList.remove('hidden');
+  const codes = [...selectedCountries].join(',');
+  const start = document.getElementById('startDate').value;
+  const end = document.getElementById('endDate').value;
+  try {
+    const [ts, summary] = await Promise.all([
+      fetchJSON(`/api/timeseries?countries=${codes}&start=${start}&end=${end}`),
+      fetchJSON(`/api/summary?countries=${codes}`)
+    ]);
+    tsData = ts;
+    summaryData = summary;
+    drawChart();
+    renderSummary();
+  } catch (e) {
+    showError('API error: ' + e.message);
+  } finally {
+    loading.classList.add('hidden');
+  }
+}
+
+// === SUMMARY TABLE ===
+function renderSummary() {
+  const tbody = document.getElementById('summaryBody');
+  tbody.innerHTML = '';
+  summaryData.forEach(s => {
+    const bps = s.change_bps ?? 0;
+    const cls = bps > 0 ? 'positive' : bps < 0 ? 'negative' : 'zero';
+    const sign = bps > 0 ? '+' : '';
+    const date = s.latest_date ? s.latest_date.slice(0, 10) : 'N/A';
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${getColor(s.country_code)};vertical-align:middle;margin-right:6px"></span>${s.country_name||''}</td>
+      <td><strong>${s.country_code||''}</strong></td>
+      <td>${s.latest_rate != null ? s.latest_rate.toFixed(2)+'%' : 'N/A'}</td>
+      <td>${s.previous_rate != null ? s.previous_rate.toFixed(2)+'%' : 'N/A'}</td>
+      <td class="${cls}">${sign}${bps.toFixed(0)} bps</td>
+      <td>${date}</td>
+      <td style="font-size:.75rem;color:#94a3b8">${s.source_ref||''}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+// === CHART DRAWING ===
+function drawEmpty() {
+  const {w, h} = setupCanvas();
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '500 14px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Select countries to view policy rates', w/2, h/2);
+  loading.classList.add('hidden');
+  chartState = null;
+}
+
+function drawChart() {
+  if (!tsData.length) { drawEmpty(); return; }
+  const {w, h} = setupCanvas();
+
+  // Margins
+  const ml = 65, mr = 24, mt = 50, mb = 55;
+  const pw = w - ml - mr, ph = h - mt - mb;
+
+  // Parse data by country
+  const byCountry = {};
+  tsData.forEach(d => {
+    if (!byCountry[d.country_code]) byCountry[d.country_code] = [];
+    byCountry[d.country_code].push({date: new Date(d.date), rate: d.rate, name: d.country_name});
+  });
+  Object.values(byCountry).forEach(arr => arr.sort((a,b) => a.date - b.date));
+
+  // Scale
+  let allDates = tsData.map(d => new Date(d.date).getTime());
+  let allRates = tsData.map(d => d.rate).filter(r => r != null);
+  const xMin = Math.min(...allDates), xMax = Math.max(...allDates);
+  const rMin = Math.min(...allRates), rMax = Math.max(...allRates);
+  const yPad = (rMax - rMin) * 0.1 || 0.5;
+  const yMin = Math.max(rMin - yPad, Math.min(0, rMin));
+  const yMax = rMax + yPad;
+
+  const toX = t => ml + ((t - xMin) / (xMax - xMin || 1)) * pw;
+  const toY = r => mt + (1 - (r - yMin) / (yMax - yMin || 1)) * ph;
+
+  // Store for interactions
+  chartState = {xMin, xMax, yMin, yMax, ml, mt, pw, ph, w, h, toX, toY, byCountry};
+
+  // Clear
+  ctx.clearRect(0, 0, w, h);
+
+  // Title
+  ctx.fillStyle = '#1e293b';
+  ctx.font = '700 15px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Central Bank Policy Rates (%)', w / 2, 28);
+
+  // Grid + Y axis
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1;
+  const yTicks = niceScale(yMin, yMax, 8);
+  ctx.font = '500 11px Inter, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#64748b';
+  yTicks.forEach(v => {
+    const y = toY(v);
+    ctx.beginPath(); ctx.moveTo(ml, y); ctx.lineTo(ml + pw, y); ctx.stroke();
+    ctx.fillText(v.toFixed(1) + '%', ml - 8, y + 4);
+  });
+
+  // X axis
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#64748b';
+  const xTicks = dateScale(xMin, xMax, Math.floor(pw / 90));
+  xTicks.forEach(t => {
+    const x = toX(t);
+    ctx.beginPath(); ctx.moveTo(x, mt); ctx.lineTo(x, mt + ph); ctx.strokeStyle = '#f1f5f9'; ctx.stroke();
+    const d = new Date(t);
+    const label = d.toLocaleDateString('en-US', {month:'short', year:'numeric'});
+    ctx.fillText(label, x, mt + ph + 18);
+  });
+
+  // Axes
+  ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(ml, mt); ctx.lineTo(ml, mt + ph); ctx.lineTo(ml + pw, mt + ph); ctx.stroke();
+
+  // Lines (step-function)
+  const codes = [...selectedCountries].filter(c => byCountry[c]);
+  codes.forEach(code => {
+    const pts = byCountry[code];
+    if (pts.length < 1) return;
+    const color = getColor(code);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(toX(pts[0].date.getTime()), toY(pts[0].rate));
+    for (let i = 1; i < pts.length; i++) {
+      // Step: horizontal to new date, then vertical to new rate
+      ctx.lineTo(toX(pts[i].date.getTime()), toY(pts[i-1].rate));
+      ctx.lineTo(toX(pts[i].date.getTime()), toY(pts[i].rate));
+    }
+    // Extend last value to the right edge
+    ctx.lineTo(toX(xMax), toY(pts[pts.length-1].rate));
+    ctx.stroke();
+  });
+
+  // Legend
+  const legX = ml + 10, legY = mt + 10;
+  ctx.font = '500 11px Inter, sans-serif';
+  codes.forEach((code, i) => {
+    const y = legY + i * 20;
+    ctx.fillStyle = getColor(code);
+    ctx.fillRect(legX, y, 14, 14);
+    ctx.fillStyle = '#1e293b';
+    const name = byCountry[code][0]?.name || code;
+    ctx.textAlign = 'left';
+    ctx.fillText(`${code} – ${name}`, legX + 20, y + 11);
+  });
+}
+
+// === SCALE HELPERS ===
+function niceScale(min, max, targetTicks) {
+  const range = max - min || 1;
+  const rough = range / targetTicks;
+  const mag = Math.pow(10, Math.floor(Math.log10(rough)));
+  const nice = rough / mag >= 5 ? 5*mag : rough/mag >= 2 ? 2*mag : mag;
+  const ticks = [];
+  let v = Math.ceil(min / nice) * nice;
+  while (v <= max + nice * 0.01) { ticks.push(Math.round(v * 1000) / 1000); v += nice; }
+  return ticks;
+}
+
+function dateScale(minMs, maxMs, targetTicks) {
+  const range = maxMs - minMs;
+  const approxMs = range / Math.max(targetTicks, 1);
+  const MONTH = 30.44 * 86400000;
+  let stepMonths;
+  if (approxMs < 2*MONTH) stepMonths = 1;
+  else if (approxMs < 4*MONTH) stepMonths = 3;
+  else if (approxMs < 8*MONTH) stepMonths = 6;
+  else if (approxMs < 18*MONTH) stepMonths = 12;
+  else stepMonths = 24;
+  const ticks = [];
+  const start = new Date(minMs);
+  let d = new Date(start.getFullYear(), start.getMonth(), 1);
+  while (d.getTime() <= maxMs) {
+    if (d.getTime() >= minMs) ticks.push(d.getTime());
+    d = new Date(d.getFullYear(), d.getMonth() + stepMonths, 1);
+  }
+  return ticks;
+}
+
+// === INTERACTIONS ===
+let dragStart = null;
+let dragCurrent = null;
+let isDragging = false;
+
+canvas.addEventListener('mousedown', e => {
+  if (!chartState) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+  if (x >= chartState.ml && x <= chartState.ml + chartState.pw && y >= chartState.mt && y <= chartState.mt + chartState.ph) {
+    dragStart = {x, y};
+    isDragging = false;
+  }
+});
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  if (dragStart) {
+    dragCurrent = {x, y};
+    isDragging = true;
+    drawChart();
+    // Draw selection rectangle
+    const sx = Math.min(dragStart.x, dragCurrent.x);
+    const ex = Math.max(dragStart.x, dragCurrent.x);
+    const clampL = Math.max(sx, chartState.ml);
+    const clampR = Math.min(ex, chartState.ml + chartState.pw);
+    ctx.fillStyle = 'rgba(37, 99, 235, 0.12)';
+    ctx.fillRect(clampL, chartState.mt, clampR - clampL, chartState.ph);
+    ctx.strokeStyle = '#2563eb';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    ctx.strokeRect(clampL, chartState.mt, clampR - clampL, chartState.ph);
+    ctx.setLineDash([]);
+    return;
+  }
+
+  // Hover tooltip
+  if (!chartState || x < chartState.ml || x > chartState.ml + chartState.pw) {
+    tooltip.style.display = 'none';
+    return;
+  }
+
+  // Draw crosshair
+  drawChart();
+  ctx.strokeStyle = 'rgba(100,116,139,.4)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(x, chartState.mt);
+  ctx.lineTo(x, chartState.mt + chartState.ph);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Map x to date
+  const frac = (x - chartState.ml) / chartState.pw;
+  const hoverMs = chartState.xMin + frac * (chartState.xMax - chartState.xMin);
+  const hoverDate = new Date(hoverMs);
+  const dateStr = hoverDate.toLocaleDateString('en-US', {year:'numeric', month:'short', day:'numeric'});
+
+  let lines = [`<strong>${dateStr}</strong>`];
+  const codes = [...selectedCountries].filter(c => chartState.byCountry[c]);
+  codes.forEach(code => {
+    const pts = chartState.byCountry[code];
+    // Find nearest point at or before hover date (step function)
+    let rate = null;
+    for (let i = pts.length - 1; i >= 0; i--) {
+      if (pts[i].date.getTime() <= hoverMs + 86400000) { rate = pts[i].rate; break; }
+    }
+    if (rate != null) {
+      lines.push(`<span style="color:${getColor(code)}">●</span> ${code}: <strong>${rate.toFixed(2)}%</strong>`);
+    }
+  });
+
+  tooltip.innerHTML = lines.join('<br>');
+  tooltip.style.display = 'block';
+  // Position tooltip
+  const tipW = tooltip.offsetWidth;
+  const tipH = tooltip.offsetHeight;
+  const chartRect = canvas.parentElement.getBoundingClientRect();
+  let tipX = x + 16;
+  let tipY = y - tipH / 2;
+  if (tipX + tipW > chartState.w - 10) tipX = x - tipW - 16;
+  if (tipY < 0) tipY = 4;
+  if (tipY + tipH > chartState.h) tipY = chartState.h - tipH - 4;
+  tooltip.style.left = tipX + 'px';
+  tooltip.style.top = tipY + 'px';
+});
+
+canvas.addEventListener('mouseup', e => {
+  if (dragStart && isDragging && chartState) {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const sx = Math.max(Math.min(dragStart.x, x), chartState.ml);
+    const ex = Math.min(Math.max(dragStart.x, x), chartState.ml + chartState.pw);
+
+    if (ex - sx > 10) {
+      // Map pixel range to dates
+      const frac1 = (sx - chartState.ml) / chartState.pw;
+      const frac2 = (ex - chartState.ml) / chartState.pw;
+      const d1 = new Date(chartState.xMin + frac1 * (chartState.xMax - chartState.xMin));
+      const d2 = new Date(chartState.xMin + frac2 * (chartState.xMax - chartState.xMin));
+      document.getElementById('startDate').value = d1.toISOString().slice(0, 10);
+      document.getElementById('endDate').value = d2.toISOString().slice(0, 10);
+      loadData();
+    }
+  }
+  dragStart = null;
+  dragCurrent = null;
+  isDragging = false;
+});
+
+canvas.addEventListener('mouseleave', () => {
+  tooltip.style.display = 'none';
+  if (dragStart) { dragStart = null; dragCurrent = null; isDragging = false; drawChart(); }
+});
+
+// === ZOOM CONTROLS ===
+function applyRange() { loadData(); }
+
+function zoomIn() {
+  const s = new Date(document.getElementById('startDate').value).getTime();
+  const e = new Date(document.getElementById('endDate').value).getTime();
+  const mid = (s + e) / 2;
+  const quarter = (e - s) / 4;
+  document.getElementById('startDate').value = new Date(mid - quarter).toISOString().slice(0, 10);
+  document.getElementById('endDate').value = new Date(mid + quarter).toISOString().slice(0, 10);
+  loadData();
+}
+
+function zoomOut() {
+  const s = new Date(document.getElementById('startDate').value).getTime();
+  const e = new Date(document.getElementById('endDate').value).getTime();
+  const mid = (s + e) / 2;
+  const half = e - s;
+  document.getElementById('startDate').value = new Date(mid - half).toISOString().slice(0, 10);
+  document.getElementById('endDate').value = new Date(mid + half).toISOString().slice(0, 10);
+  loadData();
+}
+
+function resetZoom() {
+  document.getElementById('startDate').value = ORIGINAL_START;
+  document.getElementById('endDate').value = new Date().toISOString().slice(0, 10);
+  loadData();
+}
+
+// === RESIZE ===
+let resizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (tsData.length) drawChart(); }, 150);
+});
+
+// === GO ===
+init();
+</script>
+</body>
+</html>
