@@ -105,6 +105,12 @@ This project was built using AI coding assistants (Claude Opus 4.6 and Claude So
 
 **Bug caught:** The initial frontend subagent (using a different model) timed out twice without producing output — it attempted to write the ~800-line HTML file in multiple incremental steps and ran out of its execution budget. The fix was to write the frontend directly with a clearer prompt structure, resulting in a working single-pass implementation. This illustrates a real risk with AI code generation: large single-file outputs can fail silently when the model's output capacity or execution time is constrained, and you need verification (not just "it compiled") to catch it.
 
+> **Full build story:** This repository was produced autonomously by **OpenClaw** from a single
+> prompt, as a deliberate experiment. The detailed write-up — the prompt, the subagent decomposition,
+> the failures and fixes, screenshots of the running app, and the token/cost breakdown ($15.20,
+> 10.1M tokens) — is in **[readme-addendum.md](readme-addendum.md)**, with the full transcript under
+> [`documentation/`](documentation/).
+
 ## License
 
 This project uses publicly available data from the Bank for International Settlements. The BIS data is subject to their [terms of use](https://www.bis.org/terms_conditions.htm).
